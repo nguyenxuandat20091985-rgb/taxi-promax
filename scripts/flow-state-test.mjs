@@ -14,6 +14,7 @@ function createEngine() {
   const body = { setAttribute() {} };
   const document = {
     body,
+    documentElement: { setAttribute() {} },
     addEventListener() {},
     dispatchEvent(event) { events.push(event); return true; },
     getElementById(id) { return elements.get(id) || null; },
