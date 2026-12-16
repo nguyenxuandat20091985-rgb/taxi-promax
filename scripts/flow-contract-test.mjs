@@ -50,7 +50,7 @@ for (const marker of [
   'function handleTrip', 'function acceptOrder', 'function confirmPickup',
   'completeTrip()'
 ]) {
-  const source = ['setFlowState', 'setTripContext', 'processLocation', 'function handleTrip', 'function acceptOrder', 'function confirmPickup', 'completeTrip()'].includes(marker)
+  const source = ['setFlowState', 'setTripContext', 'processLocation', 'function handleTrip', 'function acceptOrder', 'function confirmPickup'].includes(marker)
     ? core
     : `${flow}\n${adapter}`;
   assert.match(source, new RegExp(marker.replace(/[.*+?^${}()|[\[\]\\]/g, '\\$&')), `missing flow marker ${marker}`);
