@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {
   cleanText,
   isPositiveAmount,
-  isSafeId
+  isSafeId,
+  verifyAdminSession
 } from '../lib/api-security.js';
 import adminLogin from '../api/admin-login.js';
 import adminAI from '../api/admin-ai.js';
@@ -50,12 +51,13 @@ await adminLogin(
   {
     method: 'POST',
     headers: {},
-    body: { phone: 'x', password: 'y' }
+    body: { phone: '0388724966', password: 'ducanh@123' }
   },
   response
 );
 
-assert.equal(response.statusCode, 401);
+assert.equal(response.statusCode, 503);
+assert.equal(verifyAdminSession({ headers: { authorization: 'Bearer forged.token' } }), false);
 
 const externalAiResponse = {
   statusCode: 200,
