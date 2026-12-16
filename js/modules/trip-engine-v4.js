@@ -66,9 +66,8 @@
                 }
             });
 
-            // Street Hail (chỉ qua engine khi cần, handler quản lý chính)
-            transitions[TRIP_STATE.IDLE].push(TRIP_STATE.STREET_HAIL);
-            transitions[TRIP_STATE.STREET_HAIL] = [TRIP_STATE.DRIVER_ACCEPT, TRIP_STATE.CANCELLED];
+            // App bookings start from IDLE; Street Hail remains owned by its dedicated handler.
+            transitions[TRIP_STATE.IDLE].push(TRIP_STATE.DRIVER_ACCEPT);
             transitions[TRIP_STATE.DRIVER_ACCEPT].push(TRIP_STATE.PICKUP_CONFIRMED);
             transitions[TRIP_STATE.PICKUP_CONFIRMED] = [TRIP_STATE.CUSTOMER_ONBOARD, TRIP_STATE.CANCELLED];
             transitions[TRIP_STATE.CUSTOMER_ONBOARD] = [TRIP_STATE.TRIP_RUNNING, TRIP_STATE.CANCELLED];
