@@ -48,7 +48,7 @@ for (const marker of [
   'navigationMode', 'isFareActive', 'startStreetHail', 'beginAppTrip',
   'selectDestination', 'setFlowState', 'setTripContext', 'processLocation',
   'function handleTrip', 'function acceptOrder', 'function confirmPickup',
-  'function completeTrip'
+  'completeTrip()'
 ]) {
   const source = ['setFlowState', 'setTripContext', 'processLocation', 'function handleTrip', 'function acceptOrder', 'function confirmPickup', 'function completeTrip'].includes(marker)
     ? core
