@@ -55,24 +55,13 @@ function statuses(events) {
   return events.filter((event) => event.type === 'trip:status').map((event) => event.detail.status);
 }
 
-// Flow 1: street hail requires explicit pickup confirmation and onboard action.
+// Flow 1: Street Hail is owned by StreetHailHandler, not the App TripEngine.
 {
   const { engine, events } = createEngine();
-  assert.equal(engine.transition('STREET_HAIL'), true);
-  assert.equal(engine.transition('DRIVER_ACCEPT'), true);
-  assert.equal(engine.getCurrentState(), 'DRIVER_ACCEPT');
-  assert.equal(engine.isFareActive(), false);
-  assert.deepEqual(statuses(events), ['STREET_HAIL', 'DRIVER_ACCEPT']);
-
-  assert.equal(engine.confirmPickup(), true);
-  assert.equal(engine.getCurrentState(), 'PICKUP_CONFIRMED');
-  assert.equal(engine.isFareActive(), false);
-  assert.equal(engine.passengerOnboard(), true);
-  assert.equal(engine.getCurrentState(), 'FARE_CALCULATING');
-  assert.equal(engine.getNavigationMode(), 'idle');
-  assert.equal(engine.isFareActive(), true);
-  assert.equal(engine.completeTrip(), true);
+  assert.equal(engine.startStreetHail(), false);
   assert.equal(engine.getCurrentState(), 'IDLE');
+  assert.equal(engine.isFareActive(), false);
+  assert.deepEqual(statuses(events), []);
 }
 
 // Flow 2: an order without destination must wait for destination selection.
