@@ -58,7 +58,8 @@ function statuses(events) {
 // Flow 1: street hail requires explicit pickup confirmation and onboard action.
 {
   const { engine, events } = createEngine();
-  assert.equal(engine.startStreetHail(), true);
+  assert.equal(engine.transition('STREET_HAIL'), true);
+  assert.equal(engine.transition('DRIVER_ACCEPT'), true);
   assert.equal(engine.getCurrentState(), 'DRIVER_ACCEPT');
   assert.equal(engine.isFareActive(), false);
   assert.deepEqual(statuses(events), ['STREET_HAIL', 'DRIVER_ACCEPT']);
