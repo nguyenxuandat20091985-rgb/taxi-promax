@@ -86,10 +86,10 @@ assert.doesNotMatch(locationCore, /navigator\.geolocation\.watchPosition\s*\(/);
 assert.doesNotMatch(ev, /navigator\.geolocation\.watchPosition\s*\(/);
 assert.match(core, /enableHighAccuracy:\s*true/);
 assert.match(core, /maximumAge:\s*0/);
-assert.match(core, /accuracy > ACCURACY_MAX/);
+assert.match(core, /ACCURACY_MAX = 300/);
 assert.match(core, /Gần đúng/);
-assert.match(core, /onCoreAcceptedPosition/);
-assert.match(core, /updateDriverMarker\(latitude, longitude, true, \{/);
+assert.match(core, /VehicleTrackingController && typeof window\.VehicleTrackingController\.updateVehiclePosition/);
+assert.match(core, /VehicleTrackingController\.updateVehiclePosition\(latitude, longitude, \{/);
 
 // Service worker phải xóa cache cũ và không precache Carto/API key cũ.
 assert.match(sw, /taxi-promax-v10-20261216-core-security/);
