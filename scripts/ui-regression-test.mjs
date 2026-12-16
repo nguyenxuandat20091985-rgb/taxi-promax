@@ -92,7 +92,7 @@ assert.match(core, /onCoreAcceptedPosition/);
 assert.match(core, /updateDriverMarker\(latitude, longitude, true, \{/);
 
 // Service worker phải xóa cache cũ và không precache Carto/API key cũ.
-assert.match(sw, /taxi-promax-v8-20260827-ui3/);
+assert.match(sw, /taxi-promax-v10-20261216-core-security/);
 
 // Bố cục compact: GPS/Online giữ ở vị trí gốc, thuê bao và chẩn đoán nằm trong menu.
 assert.match(dashboard, /removeOldHomeCards/);
