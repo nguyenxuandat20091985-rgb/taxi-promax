@@ -7,7 +7,7 @@ on:
     branches: [main, "fix/**"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -19,9 +19,24 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm install --ignore-scripts
+      - name: Apply compatible security updates
+        run: npm audit fix
       - run: npm run check
       - run: npm test
       - name: Build production bundle
         run: npm run build
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
+
+      - name: Commit audited lockfile
+        if: github.event_name == 'push'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add package-lock.json
+          if git diff --cached --quiet; then
+            echo 'Lockfile already current'
+          else
+            git commit -m 'chore: patch vulnerable npm dependencies'
+            git push
+          fi
