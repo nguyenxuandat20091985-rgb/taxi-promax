@@ -52,7 +52,7 @@ export default async function handler(req, res) {
     if (!Number.isSafeInteger(suppliedAmount) || suppliedAmount !== expectedAmount) {
       return res.status(400).json({ success: false, error: 'Số tiền không khớp giá gói cước' });
     }
-    if (!uid || uid.length > 120 || /[.#$\[\]/]/.test(uid)) {
+    if (!uid || uid.length > 120 || /[.#$]/.test(uid) || uid.includes('/') || uid.includes('[') || uid.includes(']')) {
       return res.status(400).json({ success: false, error: 'Mã tài xế không hợp lệ' });
     }
 
