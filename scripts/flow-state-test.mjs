@@ -60,7 +60,7 @@ function statuses(events) {
   const { engine, events } = createEngine();
   assert.equal(engine.startStreetHail(), false);
   assert.equal(engine.getCurrentState(), 'IDLE');
-  assert.equal(engine.isFareActive(), false);
+  assert.equal(engine._isFareActive(), false);
   assert.deepEqual(statuses(events), []);
 }
 
@@ -72,10 +72,10 @@ function statuses(events) {
   assert.equal(engine.arrivedAtPickup(), true);
   assert.equal(engine.passengerOnboard(), true);
   assert.equal(engine.getCurrentState(), 'WAITING_DESTINATION');
-  assert.equal(engine.isFareActive(), true);
+  assert.equal(engine._isFareActive(), true);
   assert.equal(engine.selectDestination({ address: 'B', lat: 21.1, lng: 105.1 }), true);
   assert.equal(engine.getNavigationMode(), 'destination');
-  assert.equal(engine.isFareActive(), true);
+  assert.equal(engine._isFareActive(), true);
   assert.deepEqual(statuses(events), [
     'DRIVER_ACCEPT', 'NAVIGATING_TO_PICKUP', 'ARRIVED_PICKUP', 'CUSTOMER_ONBOARD',
     'TRIP_RUNNING', 'WAITING_DESTINATION', 'DESTINATION_SELECTED', 'TRIP_RUNNING', 'FARE_CALCULATING'
