@@ -14,6 +14,7 @@ function createEngine() {
   const body = { setAttribute() {} };
   const document = {
     body,
+    documentElement: { setAttribute() {} },
     addEventListener() {},
     dispatchEvent(event) { events.push(event); return true; },
     getElementById(id) { return elements.get(id) || null; },
@@ -55,23 +56,13 @@ function statuses(events) {
   return events.filter((event) => event.type === 'trip:status').map((event) => event.detail.status);
 }
 
-// Flow 1: street hail requires explicit pickup confirmation and onboard action.
+// Flow 1: Street Hail is owned by StreetHailHandler, not the App TripEngine.
 {
   const { engine, events } = createEngine();
-  assert.equal(engine.startStreetHail(), true);
-  assert.equal(engine.getCurrentState(), 'DRIVER_ACCEPT');
-  assert.equal(engine.isFareActive(), false);
-  assert.deepEqual(statuses(events), ['STREET_HAIL', 'DRIVER_ACCEPT']);
-
-  assert.equal(engine.confirmPickup(), true);
-  assert.equal(engine.getCurrentState(), 'PICKUP_CONFIRMED');
-  assert.equal(engine.isFareActive(), false);
-  assert.equal(engine.passengerOnboard(), true);
-  assert.equal(engine.getCurrentState(), 'FARE_CALCULATING');
-  assert.equal(engine.getNavigationMode(), 'idle');
-  assert.equal(engine.isFareActive(), true);
-  assert.equal(engine.completeTrip(), true);
+  assert.equal(engine.startStreetHail(), false);
   assert.equal(engine.getCurrentState(), 'IDLE');
+  assert.equal(engine._isFareActive(), false);
+  assert.deepEqual(statuses(events), []);
 }
 
 // Flow 2: an order without destination must wait for destination selection.
@@ -82,10 +73,10 @@ function statuses(events) {
   assert.equal(engine.arrivedAtPickup(), true);
   assert.equal(engine.passengerOnboard(), true);
   assert.equal(engine.getCurrentState(), 'WAITING_DESTINATION');
-  assert.equal(engine.isFareActive(), true);
+  assert.equal(engine._isFareActive(), true);
   assert.equal(engine.selectDestination({ address: 'B', lat: 21.1, lng: 105.1 }), true);
   assert.equal(engine.getNavigationMode(), 'destination');
-  assert.equal(engine.isFareActive(), true);
+  assert.equal(engine._isFareActive(), true);
   assert.deepEqual(statuses(events), [
     'DRIVER_ACCEPT', 'NAVIGATING_TO_PICKUP', 'ARRIVED_PICKUP', 'CUSTOMER_ONBOARD',
     'TRIP_RUNNING', 'WAITING_DESTINATION', 'DESTINATION_SELECTED', 'TRIP_RUNNING', 'FARE_CALCULATING'

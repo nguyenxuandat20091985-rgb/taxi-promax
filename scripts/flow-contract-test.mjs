@@ -48,9 +48,9 @@ for (const marker of [
   'navigationMode', 'isFareActive', 'startStreetHail', 'beginAppTrip',
   'selectDestination', 'setFlowState', 'setTripContext', 'processLocation',
   'function handleTrip', 'function acceptOrder', 'function confirmPickup',
-  'function completeTrip'
+  'completeTrip()'
 ]) {
-  const source = ['setFlowState', 'setTripContext', 'processLocation', 'function handleTrip', 'function acceptOrder', 'function confirmPickup', 'function completeTrip'].includes(marker)
+  const source = ['setFlowState', 'setTripContext', 'processLocation', 'function handleTrip', 'function acceptOrder', 'function confirmPickup'].includes(marker)
     ? core
     : `${flow}\n${adapter}`;
   assert.match(source, new RegExp(marker.replace(/[.*+?^${}()|[\[\]\\]/g, '\\$&')), `missing flow marker ${marker}`);
@@ -59,7 +59,8 @@ for (const marker of [
 // No secondary GPS patch may add fare distance outside the core state gate.
 assert.doesNotMatch(gpsDual, /totalKm\s*\+=/);
 assert.doesNotMatch(gpsFinal, /totalKm\s*\+=/);
-assert.match(core, /fareActive\s*=\s*!window\.tripEngine/);
+assert.match(flow, /_isFareActive\(\)\s*\{/);
+assert.match(flow, /if\s*\(this\._isFareActive\(\)\)\s*\{/);
 assert.match(core, /processLocation:\s*function/);
 assert.match(cockpit, /isFareActive\(\)/);
 

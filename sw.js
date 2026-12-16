@@ -6,7 +6,7 @@
  * [2026-09-22] Bump CACHE_NAME — ép tải 17-unify PayOS fix
  */
 
-const CACHE_NAME = 'taxi-promax-v9-20260922-payos';
+const CACHE_NAME = 'taxi-promax-v10-20261216-core-security';
 
 const ASSETS_TO_CACHE = [
     './',

@@ -1,50 +1,68 @@
 /**
- * api/create-payment.js — Tạo link PayOS + lưu pending (nếu có FIREBASE_DATABASE_SECRET)
+ * Create a PayOS checkout only after validating the server-owned plan price
+ * and durably recording the pending order in Firebase.
  */
 import PayOS from '@payos/node';
 import { fbPut, hasFirebaseSecret } from '../lib/firebase-rest.js';
 
 const APP_URL = 'https://taxi-promax.vercel.app';
-
-const PLAN_ALIASES = {
-  'LẺ': 'LẺ', 'LE': 'LẺ', 'CHUYEN LE': 'LẺ', 'CHUYẾN LẺ': 'LẺ',
-  'PRO': 'PRO', 'GÓI PRO': 'PRO', 'GOI PRO': 'PRO',
-  'PROMAX': 'PROMAX', 'PRO MAX': 'PROMAX', 'PRO-MAX': 'PROMAX',
-  'TRIAL 7D': 'TRIAL 7D', 'TRIAL': 'TRIAL 7D'
-};
+const PLAN_PRICES = Object.freeze({ 'LẺ': 5000, PRO: 49000, PROMAX: 129000 });
+const PLAN_ALIASES = Object.freeze({
+  'LẺ': 'LẺ', LE: 'LẺ', 'CHUYEN LE': 'LẺ', 'CHUYẾN LẺ': 'LẺ',
+  PRO: 'PRO', 'GÓI PRO': 'PRO', 'GOI PRO': 'PRO',
+  PROMAX: 'PROMAX', 'PRO MAX': 'PROMAX', 'PRO-MAX': 'PROMAX'
+});
 
 function normalizePlan(raw) {
-  if (raw == null) return 'PRO';
-  if (typeof raw === 'object') raw = raw.key || raw.name || raw.plan || raw.label || '';
-  const key = String(raw).trim().toUpperCase().replace(/\s+/g, ' ');
-  return PLAN_ALIASES[key] || PLAN_ALIASES[String(raw).trim()] || String(raw).trim() || 'PRO';
+  if (raw && typeof raw === 'object') raw = raw.key || raw.name || raw.plan || raw.label;
+  const key = String(raw || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  return PLAN_ALIASES[key] || null;
+}
+
+function setSameOriginHeaders(req, res) {
+  const origin = req.headers?.origin;
+  if (origin === APP_URL) {
+    res.setHeader('Access-Control-Allow-Origin', APP_URL);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  setSameOriginHeaders(req, res);
+  if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
 
   try {
     if (!process.env.PAYOS_CLIENT_ID || !process.env.PAYOS_API_KEY || !process.env.PAYOS_CHECKSUM_KEY) {
-      return res.status(503).json({ success: false, error: 'PayOS chưa cấu hình (thiếu env)' });
+      return res.status(503).json({ success: false, error: 'PayOS chưa được cấu hình đầy đủ' });
+    }
+    if (!hasFirebaseSecret()) {
+      return res.status(503).json({ success: false, error: 'Thanh toán tạm khóa: máy chủ chưa cấu hình quyền ghi Firebase' });
     }
 
     const body = req.body || {};
-    const amount = Number(body.amount);
-    const plan = normalizePlan(body.plan != null ? body.plan : body.planName);
-    const uid = String(body.driverUid || body.phone || body.uid || '').trim();
+    const plan = normalizePlan(body.plan ?? body.planName);
+    const expectedAmount = plan ? PLAN_PRICES[plan] : null;
+    const suppliedAmount = Number(body.amount);
+    const uid = String(body.driverUid || body.uid || '').trim();
 
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
-      return res.status(400).json({ success: false, error: 'So tien sai' });
+    if (!expectedAmount) return res.status(400).json({ success: false, error: 'Gói cước không hợp lệ' });
+    if (!Number.isSafeInteger(suppliedAmount) || suppliedAmount !== expectedAmount) {
+      return res.status(400).json({ success: false, error: 'Số tiền không khớp giá gói cước' });
     }
-    if (!uid || uid.length > 120) {
-      return res.status(400).json({ success: false, error: 'Thieu driverUid — vui lòng đăng nhập lại' });
+    if (!uid || uid.length > 120 || /[.#$]/.test(uid) || uid.includes('/') || uid.includes('[') || uid.includes(']')) {
+      return res.status(400).json({ success: false, error: 'Mã tài xế không hợp lệ' });
     }
-    if (plan === 'TRIAL 7D') {
-      return res.status(400).json({ success: false, error: 'Goi trial khong dung PayOS' });
+
+    const orderCode = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    const createdAt = Date.now();
+    const pending = { uid, plan, amount: expectedAmount, createdAt, status: 'pending' };
+    const stored = await fbPut('/payment_pending/' + orderCode, pending);
+    if (!stored.ok) {
+      console.error('[create-payment] Could not persist pending order', stored.body);
+      return res.status(503).json({ success: false, error: 'Không lưu được đơn hàng. Chưa tạo yêu cầu thanh toán.' });
     }
 
     const payos = new PayOS(
@@ -52,51 +70,22 @@ export default async function handler(req, res) {
       process.env.PAYOS_API_KEY,
       process.env.PAYOS_CHECKSUM_KEY
     );
-
-    const orderCode = Date.now();
-    const amountInt = Math.round(amount);
-
-    let pendingOk = false;
-    const pending = { uid, plan, amount: amountInt, createdAt: Date.now(), status: 'pending' };
-    const put = await fbPut('/payment_pending/' + orderCode, pending);
-    pendingOk = put.ok;
-    if (!pendingOk) {
-      console.warn('[create-payment] pending denied — set FIREBASE_DATABASE_SECRET on Vercel');
-    }
-
-    const q = new URLSearchParams({
-      status: 'success',
-      oc: String(orderCode),
-      plan: plan,
-      uid: uid
-    });
-    const returnUrl = APP_URL + '/?' + q.toString();
-    const cancelUrl = APP_URL + '/?status=cancel';
+    const q = new URLSearchParams({ status: 'success', oc: String(orderCode) });
     const description = ('PMX' + String(orderCode).slice(-10)).slice(0, 25);
-
     const link = await payos.createPaymentLink({
       orderCode,
-      amount: amountInt,
+      amount: expectedAmount,
       description,
-      returnUrl,
-      cancelUrl
+      returnUrl: APP_URL + '/?' + q.toString(),
+      cancelUrl: APP_URL + '/?status=cancel'
     });
 
-    if (!link || !link.checkoutUrl) {
-      return res.status(502).json({ success: false, error: 'PayOS khong tra checkoutUrl' });
+    if (!link?.checkoutUrl) {
+      return res.status(502).json({ success: false, error: 'PayOS không trả về đường dẫn thanh toán' });
     }
-
-    return res.status(200).json({
-      success: true,
-      checkoutUrl: link.checkoutUrl,
-      orderCode,
-      plan,
-      amount: amountInt,
-      pendingOk,
-      hasSecret: hasFirebaseSecret()
-    });
-  } catch (e) {
-    console.error('[create-payment]', e);
-    return res.status(500).json({ success: false, error: e.message || 'PayOS error' });
+    return res.status(200).json({ success: true, checkoutUrl: link.checkoutUrl, orderCode, plan, amount: expectedAmount });
+  } catch (error) {
+    console.error('[create-payment]', error);
+    return res.status(500).json({ success: false, error: 'Không thể tạo thanh toán lúc này' });
   }
 }
