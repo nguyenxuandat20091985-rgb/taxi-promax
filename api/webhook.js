@@ -1,119 +1,82 @@
 /**
- * PAYOS WEBHOOK — gia hạn gói (cần FIREBASE_DATABASE_SECRET để ghi drivers)
+ * PayOS webhook: only activate a plan from a persisted pending order.
+ * The browser return URL is never trusted as proof of payment.
  */
 import PayOS from '@payos/node';
 import { fbGet, fbPut, fbPatch, fbDelete, hasFirebaseSecret } from '../lib/firebase-rest.js';
 
-const PLAN_DAYS = { 'TRIAL 7D': 7, 'LẺ': 1, 'LE': 1, 'PRO': 30, 'PROMAX': 90 };
-const AMOUNT_TO_PLAN = { 5000: 'LẺ', 49000: 'PRO', 129000: 'PROMAX' };
-const PLAN_ALIASES = {
-  'LẺ': 'LẺ', 'LE': 'LẺ', 'PRO': 'PRO', 'PROMAX': 'PROMAX', 'PRO MAX': 'PROMAX',
-  'TRIAL 7D': 'TRIAL 7D', 'TRIAL': 'TRIAL 7D'
-};
+const PLAN_DAYS = Object.freeze({ 'LẺ': 1, PRO: 30, PROMAX: 90 });
+const PLAN_PRICES = Object.freeze({ 'LẺ': 5000, PRO: 49000, PROMAX: 129000 });
 
-function normalizePlan(raw) {
-  if (raw == null) return null;
-  if (typeof raw === 'object') raw = raw.key || raw.name || raw.plan || '';
-  const key = String(raw).trim().toUpperCase().replace(/\s+/g, ' ');
-  return PLAN_ALIASES[key] || PLAN_ALIASES[String(raw).trim()] || String(raw).trim() || null;
+function safeId(value) {
+  const id = String(value ?? '').trim();
+  return id && id.length <= 120 && !/[.#$\[\]/]/.test(id) ? id : null;
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ success: false });
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
 
   try {
     const data = req.body;
     if (!data || data.description === 'Confirm Webhook' || data.desc === 'Confirm Webhook') {
-      return res.status(200).json({
-        success: true,
-        message: 'Webhook OK',
-        hasSecret: hasFirebaseSecret()
-      });
+      return res.status(200).json({ success: true, message: 'Webhook OK', configured: hasFirebaseSecret() });
+    }
+    if (!process.env.PAYOS_CLIENT_ID || !process.env.PAYOS_API_KEY || !process.env.PAYOS_CHECKSUM_KEY || !hasFirebaseSecret()) {
+      return res.status(503).json({ success: false, error: 'Webhook chưa được cấu hình đầy đủ' });
     }
 
-    if (!process.env.PAYOS_CLIENT_ID || !process.env.PAYOS_API_KEY || !process.env.PAYOS_CHECKSUM_KEY) {
-      return res.status(200).json({ success: false, error: 'PayOS not configured' });
-    }
+    const payos = new PayOS(process.env.PAYOS_CLIENT_ID, process.env.PAYOS_API_KEY, process.env.PAYOS_CHECKSUM_KEY);
+    const verified = payos.verifyPaymentWebhookData(data);
+    if (!verified) return res.status(400).json({ success: false, error: 'Sai chữ ký PayOS' });
+    if (String(verified.code) !== '00') return res.status(200).json({ success: true, message: 'Giao dịch chưa thành công' });
 
-    const payos = new PayOS(
-      process.env.PAYOS_CLIENT_ID,
-      process.env.PAYOS_API_KEY,
-      process.env.PAYOS_CHECKSUM_KEY
-    );
-    const v = payos.verifyPaymentWebhookData(data);
-    if (!v) return res.status(400).json({ success: false, error: 'Sai chữ ký' });
-    if (v.code !== '00') {
-      return res.status(200).json({ success: true, message: 'Giao dịch không thành công' });
-    }
-
-    const orderCode = v.orderCode;
+    const orderCode = String(verified.orderCode ?? '');
+    if (!/^\d{1,20}$/.test(orderCode)) return res.status(400).json({ success: false, error: 'Mã đơn hàng không hợp lệ' });
 
     const existing = await fbGet('/payment_logs/' + orderCode);
-    if (existing) {
-      return res.status(200).json({ success: true, message: 'Đã xử lý' });
+    if (existing) return res.status(200).json({ success: true, message: 'Đơn hàng đã xử lý' });
+
+    const pending = await fbGet('/payment_pending/' + orderCode);
+    if (!pending) return res.status(409).json({ success: false, error: 'Không tìm thấy đơn hàng đang chờ xác nhận' });
+
+    const uid = safeId(pending.uid);
+    const plan = String(pending.plan || '').trim().toUpperCase();
+    const expectedAmount = PLAN_PRICES[plan];
+    const paidAmount = Number(verified.amount);
+    if (!uid || !expectedAmount || Number(pending.amount) !== expectedAmount || paidAmount !== expectedAmount) {
+      console.error('[webhook] Payment order validation failed', { orderCode, plan, paidAmount });
+      return res.status(400).json({ success: false, error: 'Thông tin đơn hàng hoặc số tiền không khớp' });
     }
 
-    let uid = null;
-    let plan = null;
-    const pend = await fbGet('/payment_pending/' + orderCode);
-    if (pend && pend.uid) {
-      uid = String(pend.uid).trim();
-      plan = normalizePlan(pend.plan);
-    }
+    const driver = await fbGet('/drivers/' + uid);
+    if (!driver) return res.status(409).json({ success: false, error: 'Không tìm thấy hồ sơ tài xế' });
 
-    // Fallback: đoán gói theo số tiền
-    if (!plan && v.amount != null) {
-      plan = AMOUNT_TO_PLAN[Number(v.amount)] || null;
-    }
-
-    const days = plan && PLAN_DAYS[plan] != null ? PLAN_DAYS[plan] : 0;
-    if (!uid || !days) {
-      console.warn(`[webhook] skip order=${orderCode} plan=${plan} uid=${uid} amount=${v.amount}`);
-      return res.status(200).json({
-        success: true,
-        message: 'Bỏ qua — thiếu uid/plan (cần pending hoặc client returnUrl)',
-        hasSecret: hasFirebaseSecret()
-      });
-    }
-
-    let base = Date.now();
-    const d = await fbGet('/drivers/' + uid);
-    if (d && d.tp_expiry && parseInt(d.tp_expiry, 10) > base) {
-      base = parseInt(d.tp_expiry, 10);
-    }
-
-    const newExpiry = base + days * 24 * 60 * 60 * 1000;
-    const patch = await fbPatch('/drivers/' + uid, {
-      tp_expiry: newExpiry,
+    const now = Date.now();
+    const currentExpiry = Number(driver.tp_expiry) || 0;
+    const expiry = (currentExpiry > now ? currentExpiry : now) + PLAN_DAYS[plan] * 86400000;
+    const update = await fbPatch('/drivers/' + uid, {
+      tp_expiry: expiry,
       active_plan: plan,
-      last_payment: { orderCode, amount: v.amount, plan, at: Date.now() }
+      last_payment: { orderCode, amount: paidAmount, plan, at: now }
     });
-
-    if (!patch.ok) {
-      console.error('[webhook] PATCH drivers failed', patch.body);
-      return res.status(200).json({
-        success: false,
-        error: 'Khong ghi duoc drivers — set FIREBASE_DATABASE_SECRET',
-        hasSecret: hasFirebaseSecret()
-      });
+    if (!update.ok) {
+      console.error('[webhook] Driver activation failed', update.body);
+      return res.status(503).json({ success: false, error: 'Không cập nhật được gói tài xế' });
     }
 
-    await fbPut('/payment_logs/' + orderCode, {
-      uid,
-      plan,
-      amount: v.amount,
-      expiry: newExpiry,
-      at: Date.now()
+    const logged = await fbPut('/payment_logs/' + orderCode, {
+      uid, plan, amount: paidAmount, expiry, at: now, status: 'activated'
     });
+    if (!logged.ok) {
+      console.error('[webhook] Activation log failed; manual reconciliation required', logged.body);
+      return res.status(503).json({ success: false, error: 'Đã cập nhật gói nhưng chưa ghi được nhật ký giao dịch; cần đối soát' });
+    }
     await fbDelete('/payment_pending/' + orderCode);
-
-    console.log(`[webhook] OK ${plan} +${days}d uid=${uid}`);
-    return res.status(200).json({ success: true, plan, uid, expiry: newExpiry });
-  } catch (e) {
-    console.error('[webhook]', e.message);
-    return res.status(200).json({ success: false, error: e.message });
+    return res.status(200).json({ success: true, plan, expiry });
+  } catch (error) {
+    console.error('[webhook]', error);
+    return res.status(500).json({ success: false, error: 'Lỗi xử lý webhook' });
   }
 }
