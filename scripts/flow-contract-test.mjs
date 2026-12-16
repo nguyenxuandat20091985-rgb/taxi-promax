@@ -59,7 +59,8 @@ for (const marker of [
 // No secondary GPS patch may add fare distance outside the core state gate.
 assert.doesNotMatch(gpsDual, /totalKm\s*\+=/);
 assert.doesNotMatch(gpsFinal, /totalKm\s*\+=/);
-assert.match(flow, /_isFareActive\(\)\s*\{/);\nassert.match(flow, /if\s*\(this\._isFareActive\(\)\)\s*\{/);
+assert.match(flow, /_isFareActive\(\)\s*\{/);
+assert.match(flow, /if\s*\(this\._isFareActive\(\)\)\s*\{/);
 assert.match(core, /processLocation:\s*function/);
 assert.match(cockpit, /isFareActive\(\)/);
 
