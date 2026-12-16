@@ -17,5 +17,5 @@ assert.match(webhook, /paidAmount !== expectedAmount/);
 assert.doesNotMatch(webhook, /AMOUNT_TO_PLAN/);
 assert.match(legacy, /status\(501\)/);
 assert.doesNotMatch(legacy, /PROMAX-DRV-88|estimated_eta: '4 phút'|active_rides: 142/);
-assert.match(firebase, /if \\(!response\\.ok\\)/);
+assert.match(firebase, /if \(!response\.ok\)/);
 console.log('payment contract tests: OK');
