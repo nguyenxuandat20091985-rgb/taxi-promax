@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { applyCors, rejectInvalidMethod, readJsonBody, cleanText, DEFAULT_ADMIN_SESSION_SECRET } from '../lib/api-security.js';
+import { applyCors, rejectInvalidMethod, readJsonBody, cleanText } from '../lib/api-security.js';
 
 function sha256(value) {
     return crypto.createHash('sha256').update(value).digest('hex');
@@ -10,9 +10,6 @@ function safeEqual(left, right) {
     const b = Buffer.from(String(right));
     return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-
-const DEFAULT_ADMIN_PHONE = '0388724966';
-const DEFAULT_ADMIN_PASSWORD = 'ducanh@123';
 
 function issueSession(phone, sessionSecret) {
     const now = Math.floor(Date.now() / 1000);
@@ -30,9 +27,14 @@ export default async function handler(req, res) {
     applyCors(req, res);
     if (rejectInvalidMethod(req, res)) return;
 
-    const configuredPhone = cleanText(process.env.ADMIN_PHONE, 40) || DEFAULT_ADMIN_PHONE;
-    const configuredHash = cleanText(process.env.ADMIN_PASSWORD_HASH, 128).toLowerCase() || sha256(DEFAULT_ADMIN_PASSWORD);
-    const sessionSecret = cleanText(process.env.ADMIN_SESSION_SECRET, 256) || DEFAULT_ADMIN_SESSION_SECRET;
+    const configuredPhone = cleanText(process.env.ADMIN_PHONE, 40);
+    const configuredHash = cleanText(process.env.ADMIN_PASSWORD_HASH, 128).toLowerCase();
+    const sessionSecret = cleanText(process.env.ADMIN_SESSION_SECRET, 256);
+
+    // Fail closed: never expose a public default administrator account.
+    if (!configuredPhone || !/^[a-f0-9]{64}$/.test(configuredHash) || sessionSecret.length < 32) {
+        return res.status(503).json({ success: false, error: 'Admin authentication is not configured' });
+    }
 
     const body = readJsonBody(req);
     const phone = cleanText(body.phone, 40);
