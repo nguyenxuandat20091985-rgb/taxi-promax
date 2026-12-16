@@ -10,7 +10,7 @@ const PLAN_PRICES = Object.freeze({ 'LẺ': 5000, PRO: 49000, PROMAX: 129000 });
 
 function safeId(value) {
   const id = String(value ?? '').trim();
-  return id && id.length <= 120 && !/[.#$\[\]/]/.test(id) ? id : null;
+  return id && id.length <= 120 && !/[.#$]/.test(id) && !id.includes('/') && !id.includes('[') && !id.includes(']') ? id : null;
 }
 
 export default async function handler(req, res) {
